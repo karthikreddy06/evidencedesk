@@ -315,6 +315,65 @@ describe('C3: Done Change, Task, and Story issues have traceability links', () =
     assert.equal(result.failures[0].issueKey, 'PAY-12');
   });
 
+  it('returns error with "could not verify" when remote-link request fails and no failures exist', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestJira: async (routeArg) => {
+        const path = routeToString(routeArg);
+        if (path.includes('/remotelink')) {
+          return makeResponse(500, 'Upstream error');
+        }
+        return makeResponse(200, {
+          isLast: true,
+          issues: [
+            {
+              key: 'PAY-14',
+              fields: { summary: 'Task needing remote check', issuetype: { name: 'Task' }, issuelinks: [] },
+            },
+          ],
+        });
+      },
+    }));
+
+    const result = await controlC3.run(CONTEXT);
+    assert.equal(result.status, 'error');
+    assert.equal(result.failures.length, 0);
+    assert.match(result.reason, /1 of 1.*could not be verified/);
+    assert.match(result.evidence[0].summary, /could not verify/);
+  });
+
+  it('returns fail and states unverifiable count when real failures and remote-link errors both occur', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestJira: async (routeArg) => {
+        const path = routeToString(routeArg);
+        if (path.includes('/PAY-15/remotelink')) {
+          throw new Error('network reset');
+        }
+        if (path.includes('/PAY-16/remotelink')) {
+          return makeResponse(200, []);
+        }
+        return makeResponse(200, {
+          isLast: true,
+          issues: [
+            {
+              key: 'PAY-15',
+              fields: { summary: 'Remote check throws', issuetype: { name: 'Task' }, issuelinks: [] },
+            },
+            {
+              key: 'PAY-16',
+              fields: { summary: 'No links at all', issuetype: { name: 'Story' }, issuelinks: [] },
+            },
+          ],
+        });
+      },
+    }));
+
+    const result = await controlC3.run(CONTEXT);
+    assert.equal(result.status, 'fail');
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].issueKey, 'PAY-16');
+    assert.match(result.reason, /1 issue\(s\) could not be verified/);
+  });
+
   it('returns missing_evidence when no matching Change/Task/Story Done issues exist', async () => {
     mock.method(api, 'asUser', () => ({
       requestJira: async () =>

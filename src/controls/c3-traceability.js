@@ -9,17 +9,22 @@ const REMOTE_LINK_BATCH_SIZE = 10;
 
 /**
  * Checks whether a Jira issue has at least one remote link.
+ * Distinguishes a verified absence of links from an HTTP/network failure.
  *
  * @param {string} issueKey
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ ok: true, linked: boolean } | { ok: false, error: string }>}
  */
-async function hasRemoteLink(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
-  if (!res.ok) {
-    return false;
+async function checkRemoteLink(issueKey) {
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const links = await res.json();
+    return { ok: true, linked: Array.isArray(links) && links.length > 0 };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'request failed' };
   }
-  const links = await res.json();
-  return Array.isArray(links) && links.length > 0;
 }
 
 /**
@@ -83,15 +88,16 @@ export const controlC3 = {
     for (let i = 0; i < toCheckRemote.length; i += REMOTE_LINK_BATCH_SIZE) {
       const batch = toCheckRemote.slice(i, i + REMOTE_LINK_BATCH_SIZE);
       const batchResults = await Promise.all(
-        batch.map(async (issue) => [issue.key, await hasRemoteLink(issue.key)])
+        batch.map(async (issue) => [issue.key, await checkRemoteLink(issue.key)])
       );
-      for (const [key, linked] of batchResults) {
-        remoteLinkMap.set(key, linked);
+      for (const [key, remoteResult] of batchResults) {
+        remoteLinkMap.set(key, remoteResult);
       }
     }
 
     const failures = [];
     const evidence = [];
+    let unverifiableCount = 0;
 
     for (const issue of matchingIssues) {
       const key = issue.key;
@@ -100,30 +106,45 @@ export const controlC3 = {
       const issueLinks = Array.isArray(fields.issuelinks) ? fields.issuelinks : [];
       const hasJiraLink = issueLinks.length > 0;
       const wasRemoteChecked = remoteLinkMap.has(key);
-      const hasRemote = wasRemoteChecked ? remoteLinkMap.get(key) : false;
+      const remoteResult = wasRemoteChecked ? remoteLinkMap.get(key) : null;
 
-      if (!hasJiraLink && wasRemoteChecked && !hasRemote) {
-        failures.push({
-          issueKey: key,
-          reason: `${fields.issuetype?.name || 'Issue'} has no issue links or remote links`,
-          url,
-        });
+      let statusSuffix = '';
+      if (!hasJiraLink && wasRemoteChecked) {
+        if (!remoteResult.ok) {
+          unverifiableCount += 1;
+          statusSuffix = ` (could not verify remote links: ${remoteResult.error})`;
+        } else if (!remoteResult.linked) {
+          failures.push({
+            issueKey: key,
+            reason: `${fields.issuetype?.name || 'Issue'} has no issue links or remote links`,
+            url,
+          });
+        }
+      } else if (!hasJiraLink && !wasRemoteChecked) {
+        statusSuffix = ' (remote-link check skipped: cap reached)';
       }
 
-      const skippedSuffix =
-        !hasJiraLink && !wasRemoteChecked ? ' (remote-link check skipped: cap reached)' : '';
       evidence.push({
         issueKey: key,
         url,
-        summary: `${fields.issuetype?.name || 'Issue'}: ${fields.summary || ''}${skippedSuffix}`,
+        summary: `${fields.issuetype?.name || 'Issue'}: ${fields.summary || ''}${statusSuffix}`,
       });
     }
 
-    const status = failures.length === 0 ? 'pass' : 'fail';
-    const baseReason =
-      failures.length === 0
-        ? `All ${matchingIssues.length} Done Change/Task/Story issue(s) have at least one issue or remote link.`
-        : `${failures.length} of ${matchingIssues.length} Done Change/Task/Story issue(s) have no issue or remote links.`;
+    let status = 'pass';
+    let baseReason = `All ${matchingIssues.length} Done Change/Task/Story issue(s) have at least one issue or remote link.`;
+    if (failures.length > 0) {
+      status = 'fail';
+      baseReason = `${failures.length} of ${matchingIssues.length} Done Change/Task/Story issue(s) have no issue or remote links.`;
+    } else if (unverifiableCount > 0) {
+      status = 'error';
+      baseReason = `${unverifiableCount} of ${matchingIssues.length} Done Change/Task/Story issue(s) could not be verified due to remote-link request errors.`;
+    }
+
+    const unverifiableNote =
+      failures.length > 0 && unverifiableCount > 0
+        ? ` (${unverifiableCount} issue(s) could not be verified due to remote-link request errors.)`
+        : '';
     const capNote = searchResult.truncated
       ? ` (Safety cap of ${searchResult.cap} issues reached; remaining issues were not evaluated.)`
       : '';
@@ -137,7 +158,7 @@ export const controlC3 = {
       title: TITLE,
       status,
       checked: matchingIssues.length,
-      reason: `${baseReason}${capNote}${remoteCapNote}`,
+      reason: `${baseReason}${unverifiableNote}${capNote}${remoteCapNote}`,
       failures,
       evidence,
     });
