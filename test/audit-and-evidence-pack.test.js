@@ -1,0 +1,165 @@
+import { afterEach, describe, it, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import api from '@forge/api';
+
+import { executeAudit } from '../src/audit.js';
+import { buildStorageBody } from '../src/evidence-pack.js';
+
+/**
+ * Creates a minimal Response-like object for mocked Forge API calls.
+ *
+ * @param {number} status
+ * @param {unknown} body
+ * @returns {{ ok: boolean, status: number, statusText: string, json: () => Promise<unknown>, text: () => Promise<string> }}
+ */
+function makeResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status >= 200 && status < 300 ? 'OK' : 'Error',
+    async json() {
+      return body;
+    },
+    async text() {
+      return typeof body === 'string' ? body : JSON.stringify(body);
+    },
+  };
+}
+
+afterEach(() => {
+  mock.restoreAll();
+});
+
+describe('executeAudit (run-audit aggregation)', () => {
+  it('aggregates pass, fail, missing_evidence, and error counts without breaking other controls', async () => {
+    mock.method(api, 'asUser', () => ({
+      // Confluence fails with 500 -> C2 returns status: 'error'
+      requestConfluence: async () => makeResponse(500, 'Confluence down'),
+      requestJira: async (_routeArg, options) => {
+        const parsed = options?.body ? JSON.parse(options.body) : {};
+        const jql = parsed.jql || '';
+
+        // C4: Change issues -> 1 fail (same assignee & reporter)
+        if (jql.includes('issuetype = "Change"')) {
+          return makeResponse(200, {
+            isLast: true,
+            issues: [
+              {
+                key: 'PAY-4',
+                fields: {
+                  summary: 'Self-approved change',
+                  assignee: { accountId: 'u1', displayName: 'Alice' },
+                  reporter: { accountId: 'u1', displayName: 'Alice' },
+                },
+              },
+            ],
+          });
+        }
+
+        // C5: Bugs -> empty -> missing_evidence
+        if (jql.includes('issuetype = "Bug"')) {
+          return makeResponse(200, { isLast: true, issues: [] });
+        }
+
+        // C1 and C3 both query statusCategory = Done -> return a Done Task with assignee, resolution, and issuelinks
+        return makeResponse(200, {
+          isLast: true,
+          issues: [
+            {
+              key: 'PAY-1',
+              fields: {
+                summary: 'Done task',
+                issuetype: { name: 'Task' },
+                assignee: { accountId: 'u1', displayName: 'Alice' },
+                resolution: { name: 'Done' },
+                issuelinks: [{ id: 'link-1' }],
+              },
+            },
+          ],
+        });
+      },
+    }));
+
+    const report = await executeAudit({ siteUrl: 'https://example.atlassian.net', projectKey: 'PAY' });
+
+    assert.equal(report.projectKey, 'PAY');
+    assert.equal(report.results.length, 5);
+    assert.deepEqual(report.summary, {
+      pass: 2, // C1, C3
+      fail: 1, // C4
+      missing_evidence: 1, // C5
+      error: 1, // C2
+    });
+  });
+});
+
+describe('buildStorageBody (evidence-pack body builder)', () => {
+  it('escapes special HTML characters in titles, reasons, links, and details', () => {
+    const audit = {
+      generatedAt: '2026-12-01T00:00:00.000Z',
+      site: 'https://example.atlassian.net',
+      projectKey: 'PAY',
+      summary: { pass: 0, fail: 1, missing_evidence: 0, error: 0 },
+      results: [
+        {
+          controlId: 'C1',
+          title: 'Check <script> & "quotes" \'single\'',
+          status: 'fail',
+          checked: 1,
+          reason: 'Found <bad> & "unsafe" \'chars\'',
+          failures: [
+            {
+              issueKey: 'PAY-1<script>',
+              url: 'https://example.atlassian.net/browse/PAY-1?a=1&b=2',
+              reason: 'Missing <assignee> & "resolution" \'now\'',
+            },
+          ],
+          evidence: [],
+        },
+      ],
+    };
+
+    const html = buildStorageBody(audit, 'EO');
+
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /Check &lt;script&gt; &amp; &quot;quotes&quot; &#39;single&#39;/);
+    assert.match(html, /Found &lt;bad&gt; &amp; &quot;unsafe&quot; &#39;chars&#39;/);
+    assert.match(
+      html,
+      /<a href="https:\/\/example\.atlassian\.net\/browse\/PAY-1\?a=1&amp;b=2">PAY-1&lt;script&gt;<\/a>/
+    );
+    assert.match(html, /Missing &lt;assignee&gt; &amp; &quot;resolution&quot; &#39;now&#39;/);
+  });
+
+  it('caps failure/evidence tables at 25 rows and includes the "showing 25 of N" note', () => {
+    const failures = Array.from({ length: 30 }, (_, idx) => ({
+      issueKey: `PAY-${idx + 1}`,
+      url: `https://example.atlassian.net/browse/PAY-${idx + 1}`,
+      reason: `Failure ${idx + 1}`,
+    }));
+
+    const audit = {
+      generatedAt: '2026-12-01T00:00:00.000Z',
+      site: 'https://example.atlassian.net',
+      projectKey: null,
+      summary: { pass: 0, fail: 1, missing_evidence: 0, error: 0 },
+      results: [
+        {
+          controlId: 'C1',
+          title: 'Done issues have assignee and resolution',
+          status: 'fail',
+          checked: 30,
+          reason: '30 issues failed',
+          failures,
+          evidence: [],
+        },
+      ],
+    };
+
+    const html = buildStorageBody(audit, 'EO');
+
+    assert.match(html, /Failures \(showing 25 of 30\)/);
+    assert.match(html, /PAY-25/);
+    assert.doesNotMatch(html, /PAY-26/);
+  });
+});

@@ -118,7 +118,7 @@ async function saveRecentEvidencePack(site, projectKey, record) {
  * @param {string} spaceKey
  * @returns {string}
  */
-function buildStorageBody(audit, spaceKey) {
+export function buildStorageBody(audit, spaceKey) {
   const { generatedAt, site, projectKey, summary, results } = audit;
 
   const parts = [
