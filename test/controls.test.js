@@ -197,6 +197,31 @@ describe('C2: Confluence policy pages reviewed within 365 days', () => {
     assert.equal(result.failures[0].pageTitle, 'Old Security Policy');
   });
 
+  it('fails with "unparseable date" when version date is invalid', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestConfluence: async () =>
+        makeResponse(200, {
+          _links: { base: 'https://example.atlassian.net/wiki' },
+          results: [
+            {
+              content: {
+                id: '103',
+                title: 'Corrupt Date Policy',
+                status: 'current',
+                version: { when: 'not-a-date' },
+                _links: { webui: '/spaces/EO/pages/103' },
+              },
+            },
+          ],
+        }),
+    }));
+
+    const result = await controlC2.run(CONTEXT);
+    assert.equal(result.status, 'fail');
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].reason, 'unparseable date');
+  });
+
   it('returns missing_evidence when no policy pages exist', async () => {
     mock.method(api, 'asUser', () => ({
       requestConfluence: async () => makeResponse(200, { results: [] }),
@@ -472,6 +497,32 @@ describe('C5: Highest/Critical bugs resolved within 7 days', () => {
     assert.equal(result.failures.length, 1);
     assert.equal(result.failures[0].issueKey, 'PAY-31');
     assert.match(result.failures[0].reason, /11\.0 days/);
+  });
+
+  it('fails with "unparseable date" when created or resolutiondate is invalid', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () =>
+        makeResponse(200, {
+          isLast: true,
+          issues: [
+            {
+              key: 'PAY-33',
+              fields: {
+                summary: 'Corrupt dates bug',
+                priority: { name: 'Critical' },
+                created: 'not-a-date',
+                resolutiondate: '2026-11-03T00:00:00.000Z',
+              },
+            },
+          ],
+        }),
+    }));
+
+    const result = await controlC5.run(CONTEXT);
+    assert.equal(result.status, 'fail');
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].issueKey, 'PAY-33');
+    assert.equal(result.failures[0].reason, 'unparseable date');
   });
 
   it('returns missing_evidence when no Highest/Critical resolved bugs exist', async () => {

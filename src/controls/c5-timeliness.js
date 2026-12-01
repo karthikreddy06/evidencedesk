@@ -68,6 +68,21 @@ export const controlC5 = {
       const url = baseUrl ? `${baseUrl}/browse/${key}` : key;
       const createdMs = new Date(fields.created).getTime();
       const resolvedMs = new Date(fields.resolutiondate).getTime();
+
+      if (Number.isNaN(createdMs) || Number.isNaN(resolvedMs)) {
+        failures.push({
+          issueKey: key,
+          reason: 'unparseable date',
+          url,
+        });
+        evidence.push({
+          issueKey: key,
+          url,
+          summary: `[${fields.priority?.name}] ${fields.summary || ''} (unparseable date)`,
+        });
+        continue;
+      }
+
       const elapsedDays = (resolvedMs - createdMs) / MS_PER_DAY;
 
       if (elapsedDays > MAX_RESOLUTION_DAYS) {

@@ -113,7 +113,18 @@ export const controlC2 = {
         continue;
       }
 
-      const ageDays = Math.floor((nowMs - new Date(page.versionDate).getTime()) / MS_PER_DAY);
+      const versionMs = new Date(page.versionDate).getTime();
+      if (Number.isNaN(versionMs)) {
+        failures.push({
+          pageTitle,
+          reason: 'unparseable date',
+          url,
+        });
+        evidence.push({ pageTitle, url, summary: `Unparseable version date (${page.versionDate})` });
+        continue;
+      }
+
+      const ageDays = Math.floor((nowMs - versionMs) / MS_PER_DAY);
       if (ageDays > MAX_AGE_DAYS) {
         failures.push({
           pageTitle,
