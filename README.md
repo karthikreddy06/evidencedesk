@@ -109,6 +109,18 @@ You can inspect function logs with:
 forge logs -e development
 ```
 
+## Demo Data Seed Script
+
+`scripts/seed-demo.js` seeds a small demo dataset on your Atlassian Cloud site (project `PAY` with 8 issues, issue links, and 3 Confluence pages labeled `policy` in space `EO`) using `SITE_URL`, `ATLASSIAN_EMAIL`, and `ATLASSIAN_API_TOKEN` environment variables.
+
+**What the script cannot do:**
+
+- **Backdate timestamps:** Jira Cloud does not allow setting `created` or `resolutiondate` in the past, and Confluence does not allow backdating `version.when`. As a result, the script cannot simulate stale (>365-day) policy pages for C2 or overdue (>7-day) bugs for C5.
+- **Create Confluence space `EO`:** Space `EO` must already exist and be writable by your user.
+- **Guarantee `Change` issue type:** If `Change` is not enabled in the `PAY` project's issue type scheme, the script falls back to `Task`.
+- **Use a second user account:** All created issues have your authenticated account as reporter, and assigned issues are assigned to that same account.
+- **Force Jira `resolution`:** Whether transitioning an issue to `Done` sets a `resolution` depends on the project's Jira workflow configuration.
+
 ## Hackathon
 
 Built for **Atlassian Codegeist 2026** — Category: **Apps for Specialized Industries**.
