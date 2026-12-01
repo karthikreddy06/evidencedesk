@@ -91,6 +91,23 @@ describe('executeAudit (run-audit aggregation)', () => {
       error: 1, // C2
     });
   });
+
+  it('returns a clean error result object when projectKey is invalid instead of throwing', async () => {
+    const report = await executeAudit({
+      siteUrl: 'https://example.atlassian.net',
+      projectKey: '123-bad!',
+    });
+
+    assert.equal(report.status, 'error');
+    assert.match(report.reason, /Invalid projectKey/);
+    assert.deepEqual(report.summary, {
+      pass: 0,
+      fail: 0,
+      missing_evidence: 0,
+      error: 1,
+    });
+    assert.deepEqual(report.results, []);
+  });
 });
 
 describe('buildStorageBody (evidence-pack body builder)', () => {

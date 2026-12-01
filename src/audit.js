@@ -73,7 +73,25 @@ export async function runControlWithBudget(control, context) {
  * }>}
  */
 export async function executeAudit(context) {
-  const projectKey = normalizeProjectKey(context?.projectKey);
+  let projectKey = null;
+  try {
+    projectKey = normalizeProjectKey(context?.projectKey);
+  } catch (err) {
+    return {
+      generatedAt: new Date().toISOString(),
+      site: context?.siteUrl || '',
+      projectKey: context?.projectKey ?? null,
+      status: 'error',
+      reason: err?.message || 'Invalid projectKey',
+      summary: {
+        pass: 0,
+        fail: 0,
+        missing_evidence: 0,
+        error: 1,
+      },
+      results: [],
+    };
+  }
   const scopedContext = { ...context, projectKey };
   const controls = listControls();
 
