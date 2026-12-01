@@ -12,7 +12,7 @@ EvidenceDesk pairs an Atlassian Rovo agent with deterministic Forge action handl
 
 - The Rovo agent invokes the `check-control` Forge action rather than guessing compliance status.
 - Each control evaluates live product data in code and returns a structured result containing:
-  - `status`: `pass`, `fail`, or `missing_evidence`
+  - `status`: `pass`, `fail`, `missing_evidence`, or `error`
   - `checked`: number of items evaluated
   - `reason`: deterministic summary of the outcome
   - `failures`: non-compliant items with issue keys, reasons, and direct URLs
@@ -36,7 +36,7 @@ Registered in [`src/controls/registry.js`](src/controls/registry.js):
 - Single-control compliance check (`check-control`)
 - Full parallel compliance audit (`run-audit`) with per-control error isolation and 12s per-control timeout
 - Timestamped Confluence Audit Evidence Pack page generation (`generate-evidence-pack`) with 5-minute deduplication
-- `rovo:mcp` module (`evidencedesk-mcp`) exposing `check-control`, `run-audit`, and `generate-evidence-pack` as MCP tools
+- `rovo:mcp` module (`evidencedesk-mcp`) declared in `manifest.yml` for `check-control`, `run-audit`, and `generate-evidence-pack` (Preview; see MCP section below)
 
 ### Planned
 
@@ -44,18 +44,7 @@ Registered in [`src/controls/registry.js`](src/controls/registry.js):
 
 ## MCP
 
-EvidenceDesk includes a `rovo:mcp` module (`evidencedesk-mcp`) in `manifest.yml` (Forge Preview) that exposes the three existing actions as MCP tools:
-
-- `check-control` — evaluate a single compliance control (`C1`–`C5`), optionally scoped by `projectKey`
-- `run-audit` — run all controls (`C1`–`C5`) in parallel, optionally scoped by `projectKey`
-- `generate-evidence-pack` — run the full audit and publish a Confluence Audit Evidence Pack page, optionally scoped by `projectKey` and `spaceKey`
-
-### Endpoint & Access (Preview — Not Yet Verified)
-
-- **MCP Endpoint:** `https://mcp.atlassian.com/forge/6e91cdf2-96d1-48a2-ac13-4eace341769d` (derived from `app.id` in `manifest.yml`, using OAuth 2.1 under the authenticated user's Atlassian permissions)
-- **Status:** External MCP client access is **Preview and not yet verified** until confirmed end-to-end by a site admin.
-- **Enabling External Exposure:** External exposure is **off by default**. A site admin must enable it in Atlassian Administration:
-  **Atlassian Administration** > **Apps** > **Sites** > select your site > **Connected apps** > **EvidenceDesk** > **App details** > turn on the MCP tools.
+MCP verification status (Preview): the app ID and the three MCP tool/action declarations were checked in manifest.yml. Endpoint access, installations and lint were not verified at the time of writing. External client access remains Preview and OAuth sign-in has not been tested.
 
 ## Architecture
 
@@ -63,7 +52,7 @@ EvidenceDesk includes a `rovo:mcp` module (`evidencedesk-mcp`) in `manifest.yml`
   - `rovo:agent` module (`EvidenceDesk`) with instructions to call `check-control` for single controls, `run-audit` for full audit readiness checks, or `generate-evidence-pack` to publish a Confluence evidence pack
   - `action` modules: `check-control` (`checkControl`), `run-audit` (`runAudit`), and `generate-evidence-pack` (`generateEvidencePack`) in `src/index.js`
   - Shared audit runner (`src/audit.js`) and Confluence evidence pack builder (`src/evidence-pack.js`)
-  - Minimal scopes: `read:jira-work`, `search:confluence`, `read:page:confluence`, `read:space:confluence`, `write:page:confluence`
+  - Minimal scopes: `read:jira-work`, `search:confluence`, `read:page:confluence`, `read:space:confluence`, `write:page:confluence`, `storage:app`
 - **Modular controls** (`src/controls/`):
   - `src/controls/types.js`: shared result shape (`ControlResult`) and `buildControlResult` helper
   - `src/controls/jira-client.js`: shared Jira REST API v3 search/pagination and site URL helper
@@ -72,7 +61,7 @@ EvidenceDesk includes a `rovo:mcp` module (`evidencedesk-mcp`) in `manifest.yml`
 
 ## Tech
 
-- Atlassian Forge (`@forge/api`)
+- Atlassian Forge (`@forge/api`, `@forge/kvs`)
 - Atlassian Rovo (`rovo:agent`)
 - Jira Cloud REST API v3 (`/rest/api/3/search/jql`, `/rest/api/3/serverInfo`, `/rest/api/3/issue/{key}/remotelink`)
 - Confluence Cloud REST API (`/wiki/rest/api/search` CQL, `/wiki/api/v2/spaces`, `/wiki/api/v2/pages`)
@@ -97,7 +86,13 @@ forge install --site <your-site>.atlassian.net --product jira -e development
 
 ## How to Test
 
-Open Rovo Chat on your Jira site, select the **EvidenceDesk** agent, and send:
+Run the local unit tests (using Node's built-in test runner with mocked Atlassian APIs):
+
+```bash
+npm test
+```
+
+On a deployed Jira site, open Rovo Chat, select the **EvidenceDesk** agent, and send:
 
 ```text
 Run compliance check C1 on Jira Done issues
