@@ -44,7 +44,15 @@ Registered in [`src/controls/registry.js`](src/controls/registry.js):
 
 ## MCP
 
-MCP verification status (Preview): the app ID and the three MCP tool/action declarations were checked in manifest.yml. Endpoint access, installations and lint were not verified at the time of writing. External client access remains Preview and OAuth sign-in has not been tested.
+MCP verification status (Preview): the three actions are exposed through a rovo:mcp module. External exposure is enabled per installation in Atlassian Administration (Apps > Sites > Connected apps). The endpoint https://mcp.atlassian.com/forge/<appId> answers an unauthenticated request with 401 and a WWW-Authenticate header (OAuth required). An external MCP client (VS Code with GitHub Copilot, Agent mode) connected after Atlassian sign-in and ran the run-audit tool for project PAY successfully; the call was recorded in the Forge logs.
+
+### Connect an MCP client
+
+1. In VS Code, open the Command Palette and run `MCP: Add Server`.
+2. Choose `HTTP`.
+3. Paste the endpoint URL: `https://mcp.atlassian.com/forge/6e91cdf2-96d1-48a2-ac13-4eace341769d`.
+4. Sign in with Atlassian when prompted.
+5. Open GitHub Copilot in **Agent** mode and invoke the EvidenceDesk MCP tools.
 
 ## Architecture
 
