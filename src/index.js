@@ -73,7 +73,16 @@ export async function runAudit(payload, context) {
  * @param {object} context
  */
 export async function generateEvidencePack(payload, context) {
-  const projectKey = normalizeProjectKey(payload?.projectKey);
+  let projectKey = null;
+  try {
+    projectKey = normalizeProjectKey(payload?.projectKey);
+  } catch (err) {
+    return {
+      status: 'error',
+      reason: err?.message || 'Invalid projectKey.',
+    };
+  }
+
   const site = await getSiteBaseUrl(context).catch(() => context?.siteUrl || '');
 
   const cached = await getRecentEvidencePack(site, projectKey);
@@ -84,10 +93,23 @@ export async function generateEvidencePack(payload, context) {
     return cached;
   }
 
-  const audit = await executeAudit({ ...context, projectKey });
-  const result = await createEvidencePackPage(audit, payload?.spaceKey);
-  console.log(
-    `[generate-evidence-pack] pageId=${result.pageId} space=${result.spaceKey} project=${audit.projectKey || 'ALL'} url=${result.pageUrl}`
-  );
-  return result;
+  try {
+    const audit = await executeAudit({ ...context, projectKey });
+    if (audit.status === 'error') {
+      return {
+        status: 'error',
+        reason: audit.reason || 'Audit execution failed.',
+      };
+    }
+    const result = await createEvidencePackPage(audit, payload?.spaceKey);
+    console.log(
+      `[generate-evidence-pack] pageId=${result.pageId} space=${result.spaceKey} project=${audit.projectKey || 'ALL'} url=${result.pageUrl}`
+    );
+    return result;
+  } catch (err) {
+    return {
+      status: 'error',
+      reason: err?.message || 'Unable to generate Confluence evidence pack.',
+    };
+  }
 }

@@ -1,9 +1,11 @@
 import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import api from '@forge/api';
+import { kvs } from '@forge/kvs';
 
 import { executeAudit } from '../src/audit.js';
 import { buildStorageBody } from '../src/evidence-pack.js';
+import { generateEvidencePack } from '../src/index.js';
 
 /**
  * Creates a minimal Response-like object for mocked Forge API calls.
@@ -178,5 +180,75 @@ describe('buildStorageBody (evidence-pack body builder)', () => {
     assert.match(html, /Failures \(showing 25 of 30\)/);
     assert.match(html, /PAY-25/);
     assert.doesNotMatch(html, /PAY-26/);
+  });
+});
+
+describe('generateEvidencePack hardening', () => {
+  it('returns an error object when spaceKey is omitted and user has no writable Confluence space', async () => {
+    mock.method(kvs, 'get', async () => null);
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () => makeResponse(200, { isLast: true, issues: [] }),
+      requestConfluence: async (routeArg, options) => {
+        const path = routeArg?.value_ || String(routeArg || '');
+        if (path.includes('/wiki/api/v2/spaces')) {
+          return makeResponse(200, { results: [{ id: '1', key: 'RO', name: 'Read Only' }] });
+        }
+        if (path.includes('/wiki/api/v2/pages') && options?.method === 'POST') {
+          return makeResponse(403, { message: 'Forbidden raw internal payload' });
+        }
+        return makeResponse(200, { results: [] });
+      },
+    }));
+
+    const result = await generateEvidencePack(
+      { projectKey: 'PAY' },
+      { siteUrl: 'https://example.atlassian.net' }
+    );
+
+    assert.equal(result.status, 'error');
+    assert.equal(result.reason, 'No writable Confluence space found for the current user.');
+  });
+
+  it('returns an error object when requested spaceKey does not exist', async () => {
+    mock.method(kvs, 'get', async () => null);
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () => makeResponse(200, { isLast: true, issues: [] }),
+      requestConfluence: async (routeArg) => {
+        const path = routeArg?.value_ || String(routeArg || '');
+        if (path.includes('/wiki/api/v2/spaces')) {
+          return makeResponse(200, { results: [] });
+        }
+        return makeResponse(200, { results: [] });
+      },
+    }));
+
+    const result = await generateEvidencePack(
+      { projectKey: 'PAY', spaceKey: 'NOPE' },
+      { siteUrl: 'https://example.atlassian.net' }
+    );
+
+    assert.equal(result.status, 'error');
+    assert.equal(result.reason, 'Confluence space "NOPE" was not found or is not accessible.');
+  });
+
+  it('preserves 5-minute KVS dedupe idempotency', async () => {
+    const cachedPack = {
+      pageUrl: 'https://example.atlassian.net/wiki/spaces/EO/pages/999',
+      pageId: '999',
+      spaceKey: 'EO',
+      summary: { pass: 5, fail: 0, missing_evidence: 0, error: 0 },
+      createdAtMs: Date.now(),
+    };
+    mock.method(kvs, 'get', async () => cachedPack);
+    const asUserSpy = mock.method(api, 'asUser');
+
+    const result = await generateEvidencePack(
+      { projectKey: 'PAY', spaceKey: 'EO' },
+      { siteUrl: 'https://example.atlassian.net' }
+    );
+
+    assert.equal(asUserSpy.mock.callCount(), 0);
+    assert.equal(result.pageId, '999');
+    assert.equal(result.spaceKey, 'EO');
   });
 });

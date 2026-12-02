@@ -189,8 +189,7 @@ async function findCandidateSpaces(spaceKey) {
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Confluence space lookup failed (${res.status}): ${text}`);
+    throw new Error(`Confluence space lookup failed (${res.status}).`);
   }
 
   const data = await res.json();
@@ -282,11 +281,16 @@ export async function createEvidencePackPage(audit, requestedSpaceKey) {
       return result;
     }
 
-    const errText = await res.text();
-    lastError = new Error(`Failed to create page in space "${space.key}" (${res.status}): ${errText}`);
-    if (res.status !== 403 && res.status !== 401) {
-      throw lastError;
+    if (res.status === 403 || res.status === 401) {
+      lastError = new Error(
+        trimmedKey
+          ? `Permission denied creating page in Confluence space "${space.key}" (${res.status}).`
+          : 'No writable Confluence space found for the current user.'
+      );
+      continue;
     }
+
+    throw new Error(`Failed to create page in Confluence space "${space.key}" (${res.status}).`);
   }
 
   throw lastError || new Error('Unable to create Confluence page in any accessible space.');
