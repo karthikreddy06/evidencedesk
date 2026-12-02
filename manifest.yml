@@ -134,3 +134,10 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/6e91cdf2-96d1-48a2-ac13-4eace341769d
+  rovo:
+    tag: evdesk
+    description: Deterministic compliance checks and Confluence evidence packs for Jira.
+    keywords:
+      - compliance
+      - audit
+      - jira
