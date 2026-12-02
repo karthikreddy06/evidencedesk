@@ -1,6 +1,6 @@
 import { getSiteBaseUrl, normalizeProjectKey } from './controls/jira-client.js';
 import { listControls } from './controls/registry.js';
-import { buildControlResult } from './controls/types.js';
+import { buildControlResult, sanitizeErrorReason } from './controls/types.js';
 
 export const CONTROL_TIMEOUT_MS = 12000;
 
@@ -45,7 +45,7 @@ export async function runControlWithBudget(control, context) {
         title: control.title || control.id,
         status: 'error',
         checked: 0,
-        reason: err?.message || 'Unexpected error while evaluating control.',
+        reason: sanitizeErrorReason(err, 'Unexpected error while evaluating control.'),
         failures: [],
         evidence: [],
       });
@@ -82,7 +82,7 @@ export async function executeAudit(context) {
       site: context?.siteUrl || '',
       projectKey: context?.projectKey ?? null,
       status: 'error',
-      reason: err?.message || 'Invalid projectKey',
+      reason: sanitizeErrorReason(err, 'Invalid projectKey.'),
       summary: {
         pass: 0,
         fail: 0,

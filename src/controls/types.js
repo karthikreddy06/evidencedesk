@@ -50,3 +50,26 @@ export function buildControlResult({
     evidence,
   };
 }
+
+/**
+ * Normalizes an error or message into a short, single-line reason without
+ * stack traces, tokens, or raw multi-line API bodies.
+ *
+ * @param {unknown} err
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function sanitizeErrorReason(err, fallback = 'Unexpected error.') {
+  const raw = typeof err === 'string' ? err : err?.message;
+  if (!raw || typeof raw !== 'string') {
+    return fallback;
+  }
+  const firstLine = raw.split(/\r?\n/)[0].replace(/\s+at\s+\S+\s+\(.*\)$/, '').trim();
+  const redacted = firstLine
+    .replace(/(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]')
+    .replace(/ATATT[A-Za-z0-9._-]+/g, '[REDACTED]');
+  if (!redacted) {
+    return fallback;
+  }
+  return redacted.length > 200 ? `${redacted.slice(0, 197)}...` : redacted;
+}

@@ -5,7 +5,7 @@ import { kvs } from '@forge/kvs';
 
 import { executeAudit } from '../src/audit.js';
 import { buildStorageBody } from '../src/evidence-pack.js';
-import { generateEvidencePack } from '../src/index.js';
+import { checkControl, generateEvidencePack, runAudit } from '../src/index.js';
 
 /**
  * Creates a minimal Response-like object for mocked Forge API calls.
@@ -250,5 +250,61 @@ describe('generateEvidencePack hardening', () => {
     assert.equal(asUserSpy.mock.callCount(), 0);
     assert.equal(result.pageId, '999');
     assert.equal(result.spaceKey, 'EO');
+  });
+});
+
+describe('Action error sanitization across all three actions', () => {
+  it('checkControl strips raw API bodies, tokens, and stack lines from error reasons', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () =>
+        makeResponse(500, '{"error":"secret_raw_body","token":"Bearer abc.123"}'),
+    }));
+
+    const res500 = await checkControl({ controlId: 'C1', projectKey: 'PAY' }, { siteUrl: 'https://example.atlassian.net' });
+    assert.equal(res500.status, 'error');
+    assert.doesNotMatch(res500.reason, /secret_raw_body|Bearer/);
+
+    mock.restoreAll();
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () => {
+        const err = new Error('Boom Bearer super-secret-token ATATT3xFakeToken123\n    at secretFn (/app/src/index.js:10:5)');
+        throw err;
+      },
+    }));
+
+    const resThrow = await checkControl({ controlId: 'C1', projectKey: 'PAY' }, { siteUrl: 'https://example.atlassian.net' });
+    assert.equal(resThrow.status, 'error');
+    assert.doesNotMatch(resThrow.reason, /super-secret-token|ATATT3xFakeToken123|\/app\/src\/index\.js/);
+    assert.match(resThrow.reason, /\[REDACTED\]/);
+  });
+
+  it('runAudit strips raw API bodies and stack traces from per-control errors', async () => {
+    mock.method(api, 'asUser', () => ({
+      requestConfluence: async () =>
+        makeResponse(502, '<html>RAW_UPSTREAM_BODY_LEAK</html>'),
+      requestJira: async () =>
+        makeResponse(400, '{"errorMessages":["RAW_JQL_INTERNAL_BODY"]}'),
+    }));
+
+    const report = await runAudit({ projectKey: 'PAY' }, { siteUrl: 'https://example.atlassian.net' });
+    const serialized = JSON.stringify(report);
+    assert.doesNotMatch(serialized, /RAW_UPSTREAM_BODY_LEAK|RAW_JQL_INTERNAL_BODY|stack/);
+  });
+
+  it('generateEvidencePack strips raw API bodies and tokens on Confluence failure', async () => {
+    mock.method(kvs, 'get', async () => null);
+    mock.method(api, 'asUser', () => ({
+      requestJira: async () => makeResponse(200, { isLast: true, issues: [] }),
+      requestConfluence: async () =>
+        makeResponse(500, '{"internal":"RAW_CONFLUENCE_BODY","auth":"Basic dXNlcjpwYXNz"}'),
+    }));
+
+    const result = await generateEvidencePack(
+      { projectKey: 'PAY', spaceKey: 'EO' },
+      { siteUrl: 'https://example.atlassian.net' }
+    );
+
+    assert.equal(result.status, 'error');
+    assert.doesNotMatch(result.reason, /RAW_CONFLUENCE_BODY|dXNlcjpwYXNz/);
   });
 });

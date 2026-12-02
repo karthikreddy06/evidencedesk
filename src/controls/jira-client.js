@@ -92,16 +92,15 @@ export async function searchJiraIssues(jql, fields, maxPages = DEFAULT_MAX_PAGES
     });
 
     if (!res.ok) {
-      const text = await res.text();
       if (res.status === 400) {
         return {
           issues: [],
           truncated: false,
           cap,
-          jqlError: text,
+          jqlError: 'JQL query rejected (400).',
         };
       }
-      throw new Error(`Jira search failed (${res.status}): ${text}`);
+      throw new Error(`Jira search failed (${res.status}).`);
     }
 
     const data = await res.json();

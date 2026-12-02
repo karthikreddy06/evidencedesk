@@ -30,8 +30,7 @@ async function fetchPolicyPages() {
     });
 
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Confluence CQL search failed (${res.status}): ${text}`);
+      throw new Error(`Confluence CQL search failed (${res.status}).`);
     }
 
     const data = await res.json();

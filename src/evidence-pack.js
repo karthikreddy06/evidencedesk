@@ -239,7 +239,7 @@ async function postConfluencePage(spaceId, title, bodyValue) {
       const suffix = Math.random().toString(36).slice(2, 6);
       return attempt(`${title} (${suffix})`);
     }
-    return new Response(errText, { status: res.status, statusText: res.statusText });
+    return new Response('', { status: res.status, statusText: res.statusText });
   }
   return res;
 }

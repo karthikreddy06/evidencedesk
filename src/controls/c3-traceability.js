@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { getSiteBaseUrl, normalizeProjectKey, scopeJql, searchJiraIssues } from './jira-client.js';
-import { buildControlResult } from './types.js';
+import { buildControlResult, sanitizeErrorReason } from './types.js';
 
 const TITLE = 'Done Change, Task, and Story issues have traceability links';
 const TARGET_ISSUE_TYPES = new Set(['Change', 'Task', 'Story']);
@@ -23,7 +23,7 @@ async function checkRemoteLink(issueKey) {
     const links = await res.json();
     return { ok: true, linked: Array.isArray(links) && links.length > 0 };
   } catch (err) {
-    return { ok: false, error: err?.message || 'request failed' };
+    return { ok: false, error: sanitizeErrorReason(err, 'request failed') };
   }
 }
 
