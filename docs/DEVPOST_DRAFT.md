@@ -4,18 +4,17 @@
 EvidenceDesk
 
 ## Tagline
-Deterministic Jira & Confluence compliance audits and evidence packs, powered by Atlassian Forge, Rovo, and Forge MCP.
+Deterministic compliance checks and audit evidence packs for Jira and Confluence, available through Rovo Chat and the Forge MCP server.
 
 ## Category
 Apps for Specialized Industries
 
-## Bonus Prize Claims
-- **Best Rovo Agent** (`rovo:agent` + deterministic `action` modules)
-- **Best Atlassian MCP Integration** (`rovo:mcp` exposing `check-control`, `run-audit`, and `generate-evidence-pack`)
+## Bonus Prizes
+- Best Agents - Rovo/Assignable agents: EvidenceDesk is a Forge app with a rovo:agent module whose actions (check-control, run-audit, generate-evidence-pack) are deterministic functions the agent calls.
+- Best app with Atlassian MCP: the same three actions are exposed through a rovo:mcp module (Preview). We connected VS Code (GitHub Copilot, Agent mode) to the app's Forge MCP endpoint, signed in with Atlassian OAuth, and ran run-audit on a Jira project successfully.
 
-*(Do not claim Teamwork Graph or Marketplace bonus prizes.)*
-
----
+## The Problem and Who It Is For
+Preparing for audits such as SOC 2 or ISO 27001 means proving that controls were followed, and teams spend days clicking through Jira tickets and Confluence pages to collect that proof. EvidenceDesk is built for security, compliance and engineering leads in regulated industries such as fintech, where changes need an owner, a resolution, traceability and a second pair of eyes. It answers "are we audit ready?" in seconds, with a link to the evidence for every result.
 
 ## What It Does
 EvidenceDesk automates compliance evidence collection across Jira and Confluence by pairing conversational AI interfaces (**Rovo Chat** and **Forge MCP**) with deterministic Node.js compliance controls running on Atlassian Forge.
@@ -23,7 +22,7 @@ EvidenceDesk automates compliance evidence collection across Jira and Confluence
 Instead of letting an LLM guess whether a project is audit-ready, EvidenceDesk executes five fixed controls (**C1–C5**) against live Jira and Confluence REST APIs in the invoking user's context (`api.asUser()`):
 
 - **C1 — Done issues have assignee and resolution:** Verifies every Jira issue in `statusCategory = Done` has an `assignee` and a `resolution`.
-- **C2 — Policy review freshness:** Verifies Confluence pages labeled `policy` (`label = "policy" AND type = page`) have a valid latest version date within 365 days (missing or unparseable dates fail).
+- **C2 — Policy review freshness:** Queries Confluence pages labeled `policy` (`label = "policy" AND type = page`) and verifies their latest `content.version.when` timestamp is within 365 days; pages with a missing version date (`Latest version date is missing`), an unparseable date (`unparseable date`), or an age over 365 days are reported as failures.
 - **C3 — Traceability links:** Verifies Done `Change`, `Task`, and `Story` Jira issues have at least one Jira issue link or remote link, explicitly flagging remote-link API failures as unverifiable rather than falsely reporting missing links.
 - **C4 — Segregation of duties:** Verifies assigned Done `Change` issues have distinct `assignee` and `reporter` `accountId` values.
 - **C5 — Bug resolution timeliness:** Verifies resolved `Highest` or `Critical` `Bug` issues were resolved within 7 days of creation (unparseable dates fail).
@@ -56,7 +55,16 @@ EvidenceDesk is built natively on the **Atlassian Forge** Cloud platform (`nodej
 - **Confluence Cloud REST API (v1 CQL & v2):** Queries labeled policy pages via `GET /wiki/rest/api/search`, resolves spaces via `GET /wiki/api/v2/spaces`, and creates Audit Evidence Pack pages via `POST /wiki/api/v2/pages`.
 - **Atlassian Rovo (`rovo:agent` & `action`):** Integrates a grounded Rovo compliance assistant backed by deterministic Forge action functions.
 - **Atlassian Forge MCP (`rovo:mcp`):** Exposes all three compliance actions to external OAuth-authenticated MCP clients (verified in VS Code GitHub Copilot Agent mode via `https://mcp.atlassian.com/forge/<appId>`).
-- **Forge Key-Value Storage (`@forge/kvs`):** Stores 5-minute deduplication metadata (`pack:<site>:<projectKey>`) in `storage:app` without sending data to any external servers.
+- **Forge Key-Value Storage (`@forge/kvs`):** Stores 5-minute deduplication metadata (`pack:<site>:<projectKey>`) in `storage:app` without sending data to any external servers. The app uses no external servers; all data stays inside Atlassian.
+
+---
+
+## How to Test
+1. Install EvidenceDesk on a Jira + Confluence site with the installation link in the submission form (choose both products). Installing in both products shows two EvidenceDesk agent entries, one per product; both run the same actions.
+2. Open Ask Rovo, choose EvidenceDesk, and send: "Are we audit ready for project <KEY>?" using the key of any Jira project.
+3. To generate the Confluence page, send: "Generate the audit evidence pack in space <SPACE> for project <KEY>" and confirm the action when Rovo asks.
+4. A control reports missing_evidence when the project has nothing to check. For a quick demo dataset, create a few Done issues (some unassigned, one Change issue assigned to its reporter) and a Confluence page labelled "policy". Our demo video shows the full flow on such a dataset.
+Results depend on the invoking user's permissions, and each control reads up to 300 issues.
 
 ---
 
